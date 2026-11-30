@@ -142,4 +142,4 @@ Further work: stronger AI grading safeguards and evaluation, durable blockchain 
 
 ## Author
 
-[INSERT: student name / course section if appropriate for repository visibility.]
+Tharindya Anjalika
