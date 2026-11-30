@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Build output
+dist/
+build/
+
+# Hardhat generated files
+blockchain/artifacts/
+blockchain/cache/
+
+# Local credential records and backups
+server/src/data/credentials*.json
+
+# Generated blockchain configuration
+server/src/data/blockchain.json
+
+# Logs
+*.log
+
+# Private keys
+*.pem
+*.key
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
