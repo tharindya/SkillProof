@@ -25,7 +25,7 @@ app.use("/api", apiRoutes);
 
 app.listen(PORT, () => {
   console.log("--------------------------------------");
-  console.log("SkillProof API v2.0");
+  console.log("SkillProof API v3.1.0");
   console.log(`Server: http://localhost:${PORT}`);
   console.log("AI: Qwen2.5-Coder 1.5B via Ollama");
   console.log("Blockchain: Local Ethereum");

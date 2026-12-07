@@ -1,0 +1,23 @@
+/* Assessment upgrade styles: existing App.css remains unchanged. */
+.assessment-selectors { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 18px; margin-bottom: 12px; }
+.assessment-selectors select { width: 100%; padding: 12px; border: 1px solid #dce2ed; border-radius: 8px; background: white; color: #182238; font: inherit; }
+.assessment-selectors select:focus { outline: 2px solid #656be7; outline-offset: 1px; }
+.assessment-note { color: #536078; font-size: 13px; line-height: 1.6; margin: 12px 0 20px; }
+.question h3 { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-input { font-family: Consolas, monospace; tab-size: 4; }
+.competency-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin: 20px 0; }
+.competency-item { padding: 12px; border: 1px solid #e4e8f2; border-radius: 8px; }
+.competency-label, .rubric-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; }
+.competency-item progress { width: 100%; height: 12px; margin-top: 10px; accent-color: #5b62e9; }
+.rubric-result { border-top: 1px solid #dce2ed; margin-top: 20px; padding-top: 10px; }
+.rubric-row { padding: 8px 0; border-bottom: 1px solid #e5e9f2; }
+.rubric-row strong { white-space: nowrap; }
+.submitted-answer { white-space: pre-wrap; overflow-wrap: anywhere; background: #f4f6fa; padding: 12px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 700px) { .assessment-selectors, .competency-grid { grid-template-columns: 1fr; } }
+
+/* Portable signed credential controls */
+.signed-credential-panel { padding: 18px; margin: 18px 0; background: #f4f6fa; border: 1px solid #dce2ed; border-radius: 10px; }
+.signed-credential-panel .primary-btn { width: auto; max-width: 100%; }
+.portable-verify-card { margin-top: 18px; }
+.portable-verify-card input[type=file] { width: 100%; max-width: 100%; margin: 8px 0 16px; }
+.issuer-label { overflow-wrap: anywhere; }

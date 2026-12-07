@@ -10,34 +10,66 @@ import {
   Loader2,
   Search,
   Copy,
-  BookOpen
+  BookOpen,
+  Download,
+  Upload
 } from "lucide-react";
 import "./App.css";
+import "./AssessmentUpgrade.css";
 
 const API = "http://localhost:5000/api";
+const LANGUAGES = { python: "Python Programming", java: "Java Programming", javascript: "JavaScript Programming", sql: "SQL and Databases" };
+const LEVELS = ["beginner", "intermediate", "advanced"];
+const CATEGORIES = { knowledge: "Technical knowledge", interpretation: "Code interpretation", debugging: "Debugging", practical: "Practical programming", reasoning: "Technical reasoning" };
+const titleCase = value => value.charAt(0).toUpperCase() + value.slice(1);
 
 function App() {
-  const [questions, setQuestions] = useState([]);
+  const [language, setLanguage] = useState("python");
+  const [difficulty, setDifficulty] = useState("beginner");
+  const [questionState, setQuestionState] = useState(null);
+  const assessmentKey = `${language}-${difficulty}`;
+  const questions = questionState?.key === assessmentKey ? questionState.questions : [];
+  const questionError = questionState?.key === assessmentKey ? questionState.error : null;
+  const questionsLoading = questionState?.key !== assessmentKey;
   const [answers, setAnswers] = useState({});
   const [holder, setHolder] = useState("");
   const [evaluation, setEvaluation] = useState(null);
   const [credential, setCredential] = useState(null);
   const [verification, setVerification] = useState(null);
   const [verifyId, setVerifyId] = useState("");
+  const [credentialFile, setCredentialFile] = useState(null);
+  const [verificationMode, setVerificationMode] = useState("id");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [chain, setChain] = useState(null);
   const [page, setPage] = useState("dashboard");
 
   useEffect(() => {
-    fetch(`${API}/assessment/questions`)
-      .then((response) => {
+    const controller = new AbortController();
+    const key = `${language}-${difficulty}`;
+    const query = new URLSearchParams({ language, difficulty });
+    fetch(`${API}/assessment/questions?${query}`, { signal: controller.signal })
+      .then(async response => {
         if (!response.ok) throw new Error("Could not load assessment.");
-        return response.json();
+        const data = await response.json();
+        if (!Array.isArray(data) || data.length !== 7) throw new Error("Invalid assessment questions.");
+        return data;
       })
-      .then(setQuestions)
-      .catch(() => setError("Backend unavailable. Start the server first."));
-  }, []);
+      .then(questions => { if (!controller.signal.aborted) setQuestionState({ key, questions, error: null }); })
+      .catch(err => { if (!controller.signal.aborted) setQuestionState({ key, questions: [], error: err.message || "Backend unavailable." }); });
+    return () => controller.abort();
+  }, [language, difficulty]);
+
+  const changeSelection = (nextLanguage, nextDifficulty) => {
+    if (loading || (nextLanguage === language && nextDifficulty === difficulty)) return;
+    setQuestionState(null);
+    setLanguage(nextLanguage);
+    setDifficulty(nextDifficulty);
+    setAnswers({});
+    setEvaluation(null);
+    setCredential(null);
+    setError("");
+  };
 
   useEffect(() => {
     let active = true;
@@ -51,6 +83,7 @@ function App() {
   }, []);
 
   const submitAssessment = async () => {
+    if (loading || questionsLoading || questions.length !== 7) return;
     if (!holder.trim()) {
       setError("Enter your name before submitting.");
       return;
@@ -70,7 +103,7 @@ function App() {
       const response = await fetch(`${API}/assessment/submit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ holder, answers })
+        body: JSON.stringify({ holder, language, difficulty, answers })
       });
 
       const data = await response.json();
@@ -88,6 +121,8 @@ function App() {
   };
 
   const verifyCredential = async () => {
+    if (loading) return;
+    setVerificationMode("id");
     if (!verifyId.trim()) {
       setError("Enter a credential ID.");
       return;
@@ -103,10 +138,54 @@ function App() {
       );
 
       const data = await response.json();
-      if (!response.ok && response.status !== 404) throw new Error(data.error || "Verification unavailable");
+      if (!response.ok && response.status !== 404) throw new Error(data.message || data.error || "Verification unavailable");
       setVerification(data);
-    } catch {
-      setError("Could not connect to verification service.");
+    } catch (err) {
+      setError(err.message || "Could not connect to verification service.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const downloadCredential = () => {
+    if (credential?.version !== 3 || typeof credential.signedCredential !== "string") return;
+    const file = new Blob([JSON.stringify({ signedCredential: credential.signedCredential }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `SkillProof-${credential.id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const verifyCredentialFile = async () => {
+    if (loading) return;
+    setVerification(null);
+    setVerificationMode("file");
+    setError("");
+    if (!credentialFile) { setError("Select a signed credential JSON file first."); return; }
+    if (credentialFile.size > 65536) { setError("Credential file must be smaller than 64 KiB."); return; }
+    setLoading(true);
+    try {
+      let data;
+      try { data = JSON.parse((await credentialFile.text()).replace(/^\uFEFF/, "")); }
+      catch { throw new Error("Invalid JSON credential file."); }
+      const token = data?.signedCredential;
+      if (typeof token !== "string" || token.length > 24000 || !token.trim()) {
+        throw new Error("The file must contain a signedCredential JWS string.");
+      }
+      const response = await fetch(`${API}/verify/file`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ signedCredential: token })
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || result.error || "Verification service unavailable.");
+      setVerification(result);
+    } catch (err) {
+      setError(err.message || "Could not verify credential file.");
     } finally {
       setLoading(false);
     }
@@ -265,10 +344,10 @@ function App() {
             </div>
             <div className="assessment-card">
               <div>
-                <span className="eyebrow">AVAILABLE ASSESSMENT</span>
-                <h2>Python Programming</h2>
-                <p>Test your understanding of Python fundamentals.</p>
-                <span className="tag">{questions.length || 6} Questions · Python fundamentals</span>
+                <span className="eyebrow">AVAILABLE ASSESSMENTS</span>
+                <h2>Choose your technical skill</h2>
+                <p>Python, Java, JavaScript and SQL. Three difficulty levels with coding, debugging and reasoning tasks.</p>
+                <span className="tag">12 assessments · 7 questions each</span>
               </div>
               <button
                 className="secondary-btn"
@@ -285,15 +364,31 @@ function App() {
             <div className="section-heading">
               <div>
                 <span className="eyebrow">TECHNICAL SKILL EVALUATION</span>
-                <h1>Python Programming</h1>
+                <h1>{LANGUAGES[language]}</h1>
                 <p>Answer all questions to receive your assessment.</p>
               </div>
-              <span className="tag">{questions.length} Questions</span>
+              <span className="tag">{titleCase(difficulty)} · 100 marks</span>
             </div>
 
             <div className="form-card">
-              <label>Your full name</label>
+              <div className="assessment-selectors">
+                <div><label htmlFor="language">Programming language</label>
+                  <select id="language" value={language} disabled={loading} onChange={e => changeSelection(e.target.value, difficulty)}>
+                    {Object.entries(LANGUAGES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div><label htmlFor="difficulty">Difficulty level</label>
+                  <select id="difficulty" value={difficulty} disabled={loading} onChange={e => changeSelection(language, e.target.value)}>
+                    {LEVELS.map(level => <option key={level} value={level}>{titleCase(level)}</option>)}
+                  </select>
+                </div>
+              </div>
+              <p className="assessment-note">Changing the assessment clears your answers. To earn a credential, score at least 60/100 overall and 17.5/35 in practical programming, with no review flag. Your credential level matches the selected difficulty.</p>
+              {questionsLoading && <p role="status">Loading assessment...</p>}
+              {questionError && <p className="status-bad" role="alert">{questionError} Refresh the page or choose a different assessment to retry.</p>}
+              <label htmlFor="holder">Your full name</label>
               <input
+                id="holder" maxLength={120} disabled={loading}
                 value={holder}
                 onChange={(e) => setHolder(e.target.value)}
                 placeholder="Enter your name"
@@ -302,14 +397,14 @@ function App() {
               {questions.map((question, index) => (
                 <div className="question" key={question.id}>
                   <span className="question-number">
-                    QUESTION {index + 1}
+                    QUESTION {index + 1} · {CATEGORIES[question.category]} · {question.points} marks
                   </span>
                   <h3>{question.question}</h3>
 
                   {question.type === "written" ? (
-                    <textarea className="written-input" rows={6}
-                      aria-label={question.question}
-                      placeholder="Write your explanation and Python example here..."
+                    <textarea className={`written-input ${question.category === "practical" ? "code-input" : ""}`} rows={question.category === "practical" ? 9 : 6}
+                      aria-label={question.question} maxLength={4000} spellCheck={question.category !== "practical"}
+                      placeholder={question.category === "practical" ? "Write your solution here (AI code review; not executed)..." : "Explain your reasoning here..."}
                       value={answers[question.id] ?? ""}
                       disabled={loading}
                       onChange={e => setAnswers(prev => ({ ...prev, [question.id]: e.target.value }))}
@@ -341,7 +436,7 @@ function App() {
               <button
                 className="primary-btn submit-btn"
                 onClick={submitAssessment}
-                disabled={loading || questions.length === 0}
+                disabled={loading || questionsLoading || questions.length !== 7}
               >
                 {loading ? (
                   <><Loader2 className="spin" /> Evaluating...</>
@@ -369,7 +464,7 @@ function App() {
                 <div className="result-banner">
                   <div>
                     <span className="eyebrow">ASSESSMENT COMPLETED</span>
-                    <h1>Your results are ready.</h1>
+                    <h1>{evaluation.skill} — {titleCase(evaluation.difficulty)}</h1>
                     <p>{evaluation.summary}</p>
                   </div>
                   <div className="score-circle">
@@ -394,22 +489,47 @@ function App() {
                 </div>
 
                 <div className="form-card">
+                  <h2>Competency breakdown</h2>
+                  <p>Assessment: {evaluation.assessmentId} · Version {evaluation.assessmentVersion}</p>
+                  <div className="competency-grid">
+                    {evaluation.competencies.map(item => (
+                      <div key={item.category} className="competency-item">
+                        <div className="competency-label"><strong>{item.label}</strong><span>{item.score}/{item.maxScore}</span></div>
+                        <progress aria-label={item.label} value={item.score} max={item.maxScore} />
+                      </div>
+                    ))}
+                  </div>
+                  <p className={evaluation.practicalPassed ? "status-good" : "status-bad"}>Practical minimum: {evaluation.practicalPassed ? "Met" : "Not met"}</p>
+                  {evaluation.requiresReview && <p className="status-bad">Review required. No credential issued.</p>}
+                  {!evaluation.passed && !evaluation.requiresReview && <p className="status-bad">Passing requirements not met. No credential issued.</p>}
+                </div>
+                <div className="form-card">
                   <h2>Evaluation Feedback</h2>
                   {evaluation.aiEvaluation && (
                     <div className="ai-details">
-                      <h3>AI written assessment</h3>
+                      <h3>AI-assisted coding and reasoning assessment</h3>
                       <div className="detail-grid">
-                        <div><span>Multiple choice</span><strong>{evaluation.multipleChoiceScore}/50</strong></div>
-                        <div><span>Written assessment</span><strong>{evaluation.writtenScore}/50</strong></div>
+                        <div><span>Objective questions</span><strong>{evaluation.multipleChoiceScore}/{evaluation.multipleChoiceMax}</strong></div>
+                        <div><span>AI-reviewed answers</span><strong>{evaluation.writtenScore}/{evaluation.writtenMax}</strong></div>
                         <div><span>AI grade</span><strong>{evaluation.aiEvaluation.score}/{evaluation.aiEvaluation.maxScore}</strong></div>
                         <div><span>Inference time</span><strong>{evaluation.aiEvaluation.evaluationTimeMs} ms</strong></div>
                       </div>
                       <p>Model: <code>{evaluation.aiEvaluation.model}</code></p>
-                      <h4>Your written answer</h4>
-                      <p className="written-answer">{evaluation.writtenAnswer}</p>
+                      <p className="assessment-note">Submitted code is reviewed by the AI, not executed. The score is not proof of runtime correctness.</p>
+                      {evaluation.writtenResults.map(item => (
+                        <div className="rubric-result" key={item.questionId}>
+                          <h4>{CATEGORIES[item.category]} — {item.score}/{item.maxScore}</h4>
+                          <p>{item.question}</p>
+                          <pre className="submitted-answer">{item.answer}</pre>
+                          {item.aiEvaluation.criteria.map((criterion, i) => (
+                            <div className="rubric-row" key={i}><span>{criterion.criterion}</span><strong>{criterion.score}/{criterion.maxScore}</strong></div>
+                          ))}
+                          <p>{item.aiEvaluation.feedback}</p>
+                          {item.aiEvaluation.flagged && <p className="status-bad">Flagged for review</p>}
+                        </div>
+                      ))}
                     </div>
                   )}
-                  <p>{evaluation.feedback}</p>
 
                   <h3>Question Breakdown</h3>
                   {evaluation.results.map((result, index) => (
@@ -418,7 +538,8 @@ function App() {
                         ? <CheckCircle2 color="#16a34a" />
                         : <XCircle color="#dc2626" />}
                       <div>
-                        <strong>Question {index + 1}</strong>
+                        <strong>Question {index + 1} — {result.score}/{result.maxScore} marks</strong>
+                        <p>{result.question}</p>
                         <p>
                           Your answer: {result.selectedAnswer || "Not answered"}
                           {" · "}Correct answer: {result.correctAnswer}
@@ -439,6 +560,16 @@ function App() {
                     <h2>{credential.skill}</h2>
                     <p>Issued to: {credential.holder}</p>
                     <h3>{credential.proficiency} Level</h3>
+                    {credential.version === 3 && credential.signedCredential && (
+                      <div className="signed-credential-panel">
+                        <h3>Digitally signed credential</h3>
+                        <p>W3C VC 2.0-aligned payload · Ed25519 · Compact JWS</p>
+                        <p className="assessment-note">Download your signed record and share it with a verifier. It contains your name and assessment results; it is signed, not encrypted.</p>
+                        <button className="primary-btn" onClick={downloadCredential} disabled={loading}>
+                          <Download size={18} /> Download Signed Credential
+                        </button>
+                      </div>
+                    )}
 
                     <div className="hash-box">
                       <span>SHA-256 CREDENTIAL HASH</span>
@@ -505,8 +636,8 @@ function App() {
                   <span className="eyebrow">PUBLIC VERIFICATION PORTAL</span>
                   <h1>Verify a credential.</h1>
                   <p>
-                    Check the integrity of a SkillProof credential using
-                    its unique identification number.
+                    Verify a SkillProof-issued credential by ID or by uploading its signed JSON file.
+                    Portable verification checks the issuer signature and Ethereum anchor without a local credential record.
                   </p>
                 </div>
 
@@ -516,6 +647,7 @@ function App() {
                     value={verifyId}
                     onChange={(e) => setVerifyId(e.target.value)}
                     placeholder="Enter credential UUID"
+                    disabled={loading}
                   />
                   <button
                     className="primary-btn"
@@ -524,6 +656,17 @@ function App() {
                   >
                     {loading ? "Checking..." : "Verify Credential"}
                     <Search size={18} />
+                  </button>
+                </div>
+
+                <div className="verify-card portable-verify-card">
+                  <h3>Verify a signed credential file</h3>
+                  <p className="assessment-note">Select a SkillProof JSON export. Verification uses the configured trusted issuer key and current local Ethereum registry.</p>
+                  <label htmlFor="credential-file">Signed credential (.json)</label>
+                  <input id="credential-file" type="file" accept=".json,application/json" disabled={loading}
+                    onChange={event => { setCredentialFile(event.target.files?.[0] ?? null); setVerification(null); setError(""); }} />
+                  <button className="primary-btn" onClick={verifyCredentialFile} disabled={loading || !credentialFile}>
+                    <Upload size={18} /> {loading ? "Checking..." : "Verify Uploaded Credential"}
                   </button>
                 </div>
 
@@ -538,10 +681,14 @@ function App() {
                       {verification.valid ? "Credential Authentic" : "Verification Failed"}
                     </h2>
                     <p>{verification.message}</p>
-
+                    <p className="assessment-note">Verification method: {verificationMode === "file" ? "Uploaded signed credential" : "Credential ID"}</p>
                     <div className="detail-grid">
-                      {[["Local integrity", verification.localIntegrityValid], ["Blockchain verification", verification.blockchainValid]].map(([label, value]) => (
-                        <div key={label}><span>{label}</span><strong className={value === true ? "status-good" : value === false ? "status-bad" : ""}>{value === true ? "Passed" : value === false ? "Failed" : "Not available"}</strong></div>
+                      {[
+                        ["Issuer signature", verification.signatureValid, verificationMode === "id" && verification.signatureValid === undefined ? "Not available (legacy or unknown)" : "Not checked"],
+                        ["Local integrity", verification.localIntegrityValid, verificationMode === "file" ? "Not required" : "Not checked"],
+                        ["Blockchain verification", verification.blockchainValid, "Not checked"]
+                      ].map(([label, value, unavailable]) => (
+                        <div key={label}><span>{label}</span><strong className={value === true ? "status-good" : value === false ? "status-bad" : ""}>{value === true ? "Passed" : value === false ? "Failed" : unavailable}</strong></div>
                       ))}
                     </div>
                     {verification.blockchain && (
@@ -556,6 +703,10 @@ function App() {
                         <p><strong>Holder:</strong> {verification.holder}</p>
                         <p><strong>Skill:</strong> {verification.skill}</p>
                         <p><strong>Level:</strong> {verification.proficiency}</p>
+                        {verification.score !== undefined && <p><strong>Score:</strong> {verification.score}%</p>}
+                        {verification.issuer && <p className="issuer-label"><strong>Issuer:</strong> {verification.issuer}</p>}
+                        {verification.assessmentId && <p><strong>Assessment:</strong> {verification.assessmentId} · v{verification.assessmentVersion}</p>}
+                        {Array.isArray(verification.competencies) && <div className="competency-grid">{verification.competencies.map(item => <div className="competency-item" key={item.category}><div className="competency-label"><strong>{item.label}</strong><span>{item.score}/{item.maxScore}</span></div></div>)}</div>}
                         <code className="verify-hash">{verification.hash}</code>
                       </>
                     )}
